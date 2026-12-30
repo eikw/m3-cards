@@ -50,7 +50,8 @@ export type TransitPreset =
   | "hvv"
   | "hafas"
   | "rmv"
-  | "swiss_transport";
+  | "swiss_transport"
+  | "ha_departures";
 
 export type TransitSource = "auto" | "entity" | TransitPreset;
 
@@ -210,6 +211,26 @@ export const PRESETS: Record<TransitPreset, PresetSpec> = {
     delayUnit: "min",
     signature: ["to", "departure_ts", "category"],
   },
+  // alex-jung/ha-departures: `times` holds upcoming trips while line_name,
+  // transport and direction sit on the entity itself; -expected_departure and
+  // -delay are companion sensors for the next uncancelled trip.
+  ha_departures: {
+    list: "times",
+    keys: {
+      line: ["line_name"],
+      destination: ["head_sign", "direction"],
+      time: ["estimated"],
+      planned_time: ["planned"],
+      delay: ["delay"],
+      platform: ["track"],
+      planned_platform: ["scheduled_track"],
+      cancelled: ["cancelled"],
+      type: ["transport"],
+      notes: ["alerts"],
+    },
+    delayUnit: "min",
+    signature: ["planned", "head_sign", "trip_id"],
+  },
 };
 
 /** Aliases tried after the preset's own keys, for integrations without a preset. */
@@ -257,7 +278,7 @@ const GENERIC: Required<FieldKeys> = {
 };
 
 /** Attributes a list of departures is found under, in this order. */
-const LIST_KEYS = ["departures", "next_departures", "next", "connections", "journeys", "trips"];
+const LIST_KEYS = ["departures", "next_departures", "next", "connections", "journeys", "trips", "times"];
 
 type Item = Record<string, unknown>;
 
@@ -359,11 +380,11 @@ const TYPE_WORDS: [RegExp, TransitType][] = [
   [/^(u|m|ubahn|u-bahn|subway|metro|underground|tube|ptmetro)$/, "subway"],
   [/^(s|sbahn|s-bahn|suburban|ptrains|commuter|rer|light_rail)$/, "suburban"],
   [/^(tram|t|str|strab|streetcar|tramway|pttram|ptwlb|light rail)$/, "tram"],
-  [/^(re|rb|regional|regionalexp|regionalexpress|region)$/, "regional"],
-  [/^(ice|ic|ir|ec|ece|train|rail|national|nationalexpress|express|long_distance|ptrain|pttrainr)$/, "train"],
+  [/^(re|rb|regional|regionalexp|regionalexpress|regionalrail|regionalfastrail|region)$/, "regional"],
+  [/^(ice|ic|ir|ec|ece|train|rail|highspeedrail|longdistance|nightrail|national|nationalexpress|express|long_distance|ptrain|pttrainr)$/, "train"],
   [/^(ferry|bat|ship|boat|f|faehre|fähre)$/, "ferry"],
   [/^(taxi|ast|ruftaxi|on_demand)$/, "taxi"],
-  [/^(bus|b|busse|ptbus|ptbuscity|ptbusnight|ptbusregion|coach|trolleybus|express_bus|metrobus|nachtbus)$/, "bus"],
+  [/^(bus|b|busse|ptbus|ptbuscity|ptbusnight|ptbusregion|coach|trolleybus|express_bus|metrobus|nachtbus|flex)$/, "bus"],
 ];
 
 /** The integration's own word for the vehicle, else a guess from the line's name. */
@@ -409,6 +430,11 @@ export interface SourceOptions {
    * departure has no line, colour or type of its own.
    */
   line?: { name?: string; color?: string; type?: TransitType };
+  /**
+   * Companion sensors providing expected departure and/or delay for the next
+   * uncancelled trip (e.g. alex-jung/ha-departures `-expected_departure`, `-delay`).
+   */
+  companions?: { expected?: EntityLike; delay?: EntityLike };
 }
 
 interface EntityLike {
@@ -437,6 +463,13 @@ function locate(
       const name = preset ? (source as TransitPreset) : items[0] ? detectPreset(items[0]) : undefined;
       if (name === "rmv" && "line" in attrs && "departure_time" in attrs) {
         items = [{ line: attrs.line, direction: attrs.direction, departure_time: attrs.departure_time, product: attrs.product, minutes: attrs.minutes }, ...items];
+      }
+      if (name === "ha_departures") {
+        const defaults: Item = {};
+        for (const k of ["line_name", "transport", "direction"] as const) {
+          if (attrs[k] !== undefined && attrs[k] !== null && attrs[k] !== "") defaults[k] = attrs[k];
+        }
+        if (Object.keys(defaults).length) items = items.map((item) => ({ ...defaults, ...item }));
       }
       return { items, preset: name };
     }
@@ -562,6 +595,40 @@ export function readDeparture(
   };
 }
 
+function applyCompanions(list: Departure[], companions: SourceOptions["companions"], now: number): Departure[] {
+  if (!companions || !list.length) return list;
+  const idx = list.findIndex((d) => !d.cancelled);
+  if (idx < 0) return list;
+  const d = list[idx];
+  const expectedSensor = companions.expected;
+  const delaySensor = companions.delay;
+  const companionExpected = expectedSensor && expectedSensor.state !== "unavailable" && expectedSensor.state !== "unknown"
+    ? parseTime(expectedSensor.state, now)
+    : undefined;
+  const companionDelay = delaySensor && delaySensor.state !== "unavailable" && delaySensor.state !== "unknown"
+    ? parseDelay(delaySensor.state, "min")
+    : undefined;
+
+  let { expected, planned, delay } = d;
+  if (companionExpected !== undefined && (planned === undefined || (expected === planned && companionExpected !== planned))) {
+    if (planned === undefined && expected !== undefined) planned = expected;
+    expected = companionExpected;
+    if (delay === undefined && planned !== undefined && expected !== planned) {
+      delay = Math.round((expected - planned) / 60_000);
+    }
+  }
+  if (companionDelay !== undefined && delay === undefined) {
+    delay = companionDelay;
+    if (planned !== undefined && expected === planned) {
+      expected = planned + delay * 60_000;
+    }
+  }
+  if (expected === d.expected && planned === d.planned && delay === d.delay) return list;
+  const out = [...list];
+  out[idx] = { ...d, expected, planned, delay };
+  return out;
+}
+
 /** All departures one entity carries, in the order it gives them. */
 export function readEntityDepartures(st: EntityLike | undefined, opts: SourceOptions, now: number): Departure[] {
   if (!st || st.state === "unavailable") return [];
@@ -572,13 +639,13 @@ export function readEntityDepartures(st: EntityLike | undefined, opts: SourceOpt
       const d = readDeparture(item, st.entity_id, i, now, preset, opts);
       if (d) out.push(d);
     });
-    return out;
+    return applyCompanions(out, opts.companions, now);
   }
   const one = readDeparture(st.attributes ?? {}, st.entity_id, 0, now, undefined, opts, {
     state: st.state,
     unit: st.attributes?.unit_of_measurement as string | undefined,
   });
-  return one ? [{ ...one, single: true }] : [];
+  return one ? applyCompanions([{ ...one, single: true }], opts.companions, now) : [];
 }
 
 export interface DepartureFilter {

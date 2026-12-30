@@ -27,6 +27,7 @@ mapping — it recognises them by their attributes:
 | [HAFAS](https://github.com/akloeckner/hacs-hafas) | `connections` |
 | [RMV](https://www.home-assistant.io/integrations/rmvtransport/) (Rhein-Main) | `next_departures` |
 | [Swiss Transport](https://github.com/prusuino/ha_swiss_transport) | `departures` |
+| [Public Transport Departures](https://github.com/alex-jung/ha-departures) (`ha-departures`) | `times` (plus `-expected departure` and `-delay` companion sensors) |
 | One entity per departure ([Entur](https://www.home-assistant.io/integrations/entur_public_transport/), [GTFS](https://www.home-assistant.io/integrations/gtfs/), …) | the entity's state |
 
 Anything else works through `fields` — see below.
@@ -152,7 +153,7 @@ fields:
 | `entity` | string | the first departures sensor | One stop |
 | `entities` | list | — | Several stops, as ids or `{ entity, name, walking_time, source, fields, line, line_color, line_type }` |
 | `line` / `line_color` / `line_type` | string | — | The line, its badge colour and vehicle type for sensors that report none (IDFM); per stop wins |
-| `source` | string | `auto` | `berlin_transport`, `db_infoscreen`, `wiener_linien`, `hvv`, `hafas`, `rmv`, `swiss_transport`, or `entity` (one entity per departure) |
+| `source` | string | `auto` | `berlin_transport`, `db_infoscreen`, `wiener_linien`, `hvv`, `hafas`, `rmv`, `swiss_transport`, `ha_departures`, or `entity` (one entity per departure) |
 | `fields` | object | — | Where to find each field, see above |
 | `walking_time` | number | the integration's, if any | Minutes to walk to the stop |
 | `hide_unreachable` | boolean | `false` | Leave out what you can no longer reach, rather than greying it |

@@ -213,6 +213,134 @@ describe("Swiss Transport (#231)", () => {
   });
 });
 
+describe("Public Transport Departures (ha-departures)", () => {
+  const times = [
+    {
+      planned: iso(12, 59),
+      estimated: iso(13, 2),
+      delay: 3,
+      trip_id: "trip-1",
+      cancelled: false,
+      head_sign: "Gohlis, Landsberger Straße",
+      alerts: ["Construction work"],
+      scheduled_track: "2",
+      track: "3",
+    },
+    {
+      planned: iso(13, 9),
+      estimated: null,
+      delay: null,
+      trip_id: "trip-2",
+      cancelled: false,
+      head_sign: "Gohlis, Landsberger Straße",
+      alerts: [],
+      scheduled_track: null,
+      track: null,
+    },
+    {
+      planned: iso(13, 19),
+      estimated: null,
+      delay: null,
+      trip_id: "trip-3",
+      cancelled: true,
+      head_sign: "Gohlis, Landsberger Straße",
+      alerts: [],
+      scheduled_track: null,
+      track: null,
+    },
+  ];
+
+  it("reads times array and inherits line_name, transport and direction from the entity", () => {
+    expect(detectPreset(times[0])).toBe("ha_departures");
+    const st = entity(
+      {
+        line_name: "4",
+        line_id: "lvb-4",
+        transport: "TRAM",
+        direction: "Gohlis, Landsberger Straße",
+        times,
+      },
+      iso(12, 59),
+      "sensor.home_4_gohlis",
+    );
+    const [a, b, c] = readEntityDepartures(st, {}, NOW);
+    expect(a).toMatchObject({
+      line: "4",
+      type: "tram",
+      destination: "Gohlis, Landsberger Straße",
+      planned: at(12, 59).getTime(),
+      expected: at(13, 2).getTime(),
+      delay: 3,
+      platform: "3",
+      plannedPlatform: "2",
+      cancelled: false,
+      notes: ["Construction work"],
+    });
+    expect(b).toMatchObject({
+      line: "4",
+      type: "tram",
+      planned: at(13, 9).getTime(),
+      expected: at(13, 9).getTime(),
+      delay: undefined,
+      cancelled: false,
+    });
+    expect(c).toMatchObject({ line: "4", cancelled: true, expected: at(13, 19).getTime() });
+  });
+
+  it("maps ha-departures transport enum values", () => {
+    expect(transitType("REGIONAL_RAIL", "RE 1")).toBe("regional");
+    expect(transitType("REGIONAL_FAST_RAIL", "RE 10")).toBe("regional");
+    expect(transitType("HIGHSPEED_RAIL", "ICE 500")).toBe("train");
+    expect(transitType("LONG_DISTANCE", "IC 200")).toBe("train");
+    expect(transitType("NIGHT_RAIL", "NJ 400")).toBe("train");
+    expect(transitType("FLEX", "F1")).toBe("bus");
+  });
+
+  it("applies -expected_departure and -delay companion sensors to the next uncancelled trip", () => {
+    const st = entity(
+      {
+        line_name: "73",
+        transport: "BUS",
+        direction: "Hauptbahnhof",
+        times: [
+          { planned: iso(12, 58), estimated: null, delay: null, trip_id: "c", cancelled: true, head_sign: "Hauptbahnhof" },
+          { planned: iso(13, 2), estimated: null, delay: null, trip_id: "n", cancelled: false, head_sign: "Hauptbahnhof" },
+        ],
+      },
+      iso(12, 58),
+      "sensor.home_73_hauptbahnhof",
+    );
+    const companions = {
+      expected: entity({}, iso(13, 6), "sensor.home_73_hauptbahnhof_expected_departure"),
+      delay: entity({}, "4", "sensor.home_73_hauptbahnhof_delay"),
+    };
+    const [cancelled, next] = readEntityDepartures(st, { companions }, NOW);
+    expect(cancelled).toMatchObject({ cancelled: true, expected: at(12, 58).getTime(), delay: undefined });
+    expect(next).toMatchObject({ planned: at(13, 2).getTime(), expected: at(13, 6).getTime(), delay: 4 });
+  });
+
+  it("ignores unknown companion sensor states", () => {
+    const st = entity(
+      {
+        line_name: "72",
+        transport: "BUS",
+        direction: "Hauptbahnhof",
+        times: [
+          { planned: iso(13, 17), estimated: null, delay: null, trip_id: "t", cancelled: false, head_sign: "Hauptbahnhof" },
+        ],
+      },
+      iso(13, 17),
+      "sensor.home_72_hauptbahnhof",
+    );
+    const companions = {
+      expected: entity({}, iso(13, 17), "sensor.home_72_hauptbahnhof_expected_departure"),
+      delay: entity({}, "unknown", "sensor.home_72_hauptbahnhof_delay"),
+    };
+    const [d] = readEntityDepartures(st, { companions }, NOW);
+    expect(d).toMatchObject({ planned: at(13, 17).getTime(), expected: at(13, 17).getTime(), delay: undefined });
+  });
+});
+
 describe("upcoming", () => {
   const list = readEntityDepartures(
     entity({

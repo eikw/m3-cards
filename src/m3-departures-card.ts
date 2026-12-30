@@ -85,7 +85,8 @@ export class M3DeparturesCard extends TemplatedCard(LitElement) implements Lovel
 
   public static getStubConfig(hass?: HomeAssistant): M3DeparturesCardConfig {
     const entity = Object.values(hass?.states ?? {}).find((st) =>
-      LIST_ATTRS.some((a) => Array.isArray(st.attributes?.[a])),
+      LIST_ATTRS.some((a) => Array.isArray(st.attributes?.[a])) ||
+      (Array.isArray(st.attributes?.times) && "line_name" in (st.attributes ?? {})),
     )?.entity_id;
     return { type: "custom:m3-departures-card", ...(entity ? { entity } : {}), glass_background: true };
   }
@@ -138,7 +139,15 @@ export class M3DeparturesCard extends TemplatedCard(LitElement) implements Lovel
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {
-    return hassChangeMatters(changed, this.hass, this._stops.map((s) => s.entity));
+    const ids = this._stops.flatMap((s) => {
+      const out = [s.entity];
+      const expected = `${s.entity}_expected_departure`;
+      const delay = `${s.entity}_delay`;
+      if (this.hass?.states[expected]) out.push(expected);
+      if (this.hass?.states[delay]) out.push(delay);
+      return out;
+    });
+    return hassChangeMatters(changed, this.hass, ids);
   }
 
   private _onTick(now: number): void {
@@ -153,6 +162,8 @@ export class M3DeparturesCard extends TemplatedCard(LitElement) implements Lovel
     const all: Departure[] = [];
     for (const stop of this._stops) {
       const st = this.hass?.states[stop.entity];
+      const expected = this.hass?.states[`${stop.entity}_expected_departure`];
+      const delay = this.hass?.states[`${stop.entity}_delay`];
       all.push(
         ...readEntityDepartures(
           st,
@@ -161,6 +172,7 @@ export class M3DeparturesCard extends TemplatedCard(LitElement) implements Lovel
             fields: stop.fields ?? cfg.fields,
             walkingTime: stop.walking_time ?? cfg.walking_time,
             line: this._lineFor(stop),
+            companions: expected || delay ? { expected, delay } : undefined,
           },
           now,
         ),
