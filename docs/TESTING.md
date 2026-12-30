@@ -1642,6 +1642,7 @@ Berlin-Transport-Installation, und im Demo (Ansicht „Haushalt“, Abschnitt
 | Mehrere Haltestellen | `entities: [a, b]` | Eine Liste nach Zeit, doppelte Abfahrten einmal |
 | Filter | `lines`, `types`, `exclude_destinations` | Nur passende Abfahrten |
 | Eigene Zuordnung | `fields:` mit Punktpfaden | Felder werden aus den genannten Schlüsseln gelesen |
+| `ha-departures` (`alex-jung/ha-departures`) | Hauptsensor (`times`-Attribut) einer Haltestelle auswählen; mit und ohne Begleitsensoren `*_expected_departure` / `*_delay` (auch mit `delay: unknown`) | Kommende Abfahrten mit Linie, Fahrzeugtyp und Ziel aus `times`; Verspätung/erwartete Abfahrt aus den Begleitsensoren für die nächste nicht ausgefallene Fahrt; bei `unknown` keine falsche „+0“-Verspätung |
 | 12/24 Stunden | Profil → Zeitformat 12 h bzw. 24 h, Sprache unverändert | Uhrzeiten (Zeilen, „geplant HH:MM“) folgen dem Profil, nicht der Sprache |
 | Countdown | Karte eine Minute offen lassen | Minuten zählen herunter ohne neues Sensor-Update; Abgefahrene verschwinden nach 30 s |
 | Nicht verfügbar | Sensor `unavailable` | „Abfahrten nicht verfügbar“, kein Fehler |

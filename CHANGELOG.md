@@ -6,6 +6,18 @@ Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Added
+
+- **Departures card: support for `alex-jung/ha-departures` (`Public Transport Departures`).**
+  Previously, the card did not recognize the integration's `times` attribute and fell
+  back to treating the main sensor as a single scheduled departure, dropping upcoming
+  trips, real-time times, delays, cancellations, tracks and alerts. It now reads
+  `times` with inherited `line_name`, `transport` and `direction` attributes, maps
+  the integration's `TransportMode` values, and enriches the next uncancelled trip
+  from the companion `*_expected_departure` and `*_delay` sensors when available
+  (ignoring `unknown`/`unavailable` states and without fabricating a `0` min delay
+  when no real-time data exists).
+
 ## [3.0.0-beta.4] – 2026-12-29
 
 ### Added
